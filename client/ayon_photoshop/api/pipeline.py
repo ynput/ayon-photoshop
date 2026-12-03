@@ -42,7 +42,6 @@ INVENTORY_PATH = os.path.join(PLUGINS_DIR, "inventory")
 class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     name = "photoshop"
     workfile_extensions = [".psd", ".psb"]
-    change_context_before_workfile_open = False
     supports_new_workfile = True
 
     def install(self):
@@ -79,11 +78,9 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         """Create a blank document in the context and make it active.
 
         The document is sized from the task resolution, other open documents
-        are left untouched. The context is stored on the new document right
-        away, also when the task does not change. ayon-core changes the
-        context only after this call (see
-        'change_context_before_workfile_open'), so the previously active
-        document is never stamped.
+        are left untouched. The context is stored on the new document here,
+        '_set_current_context' skips the 'workfile_new' context change
+        because the previous document is still active at that point.
 
         Args:
             new_workfile_context (NewWorkfileContext): Target context of the
@@ -335,10 +332,16 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     def _set_current_context(self, context_change_data):
         """Store the new context directly on the active document.
 
-        Skipped for workfile_open: '_after_workfile_open' stamps the opened
-        document, also when the context did not change.
+        Skipped for workfile_open and workfile_new: at this point the target
+        workfile has not been opened or created yet, so the active document
+        is still the previous one — stamping here would corrupt it.
+        _after_workfile_open and create_new_workfile handle those cases once
+        the new document is actually active.
         """
-        if context_change_data.reason == ContextChangeReason.workfile_open:
+        if context_change_data.reason in {
+            ContextChangeReason.workfile_open,
+            ContextChangeReason.workfile_new,
+        }:
             return
 
         self.set_active_document_context(
