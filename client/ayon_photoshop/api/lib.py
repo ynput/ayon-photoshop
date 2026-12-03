@@ -23,6 +23,17 @@ from ayon_core.tools.utils import get_ayon_qt_app
 from ayon_core.tools.attribute_defs.dialog import (
     AttributeDefinitionsDialog,
 )
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.pipeline.workfile.task_usage import (
+        install_task_usage_tracker,
+    )
+    from ayon_core.tools.task_in_use import install_task_in_use_notifier
+    HAS_TASK_IN_USE = True
+except ImportError:
+    HAS_TASK_IN_USE = False
 
 from .launch_logic import ProcessLauncher, stub
 
@@ -113,12 +124,18 @@ def main(*subprocess_args):
             "ClosePS",
             is_in_tests()
         )
-    elif workfiles_on_launch:
-
-        launcher.execute_in_main_thread(
-            host_tools.show_workfiles,
-            save=env_value_to_bool("WORKFILES_SAVE_AS")
-        )
+    else:
+        if HAS_TASK_IN_USE:
+            install_task_in_use_notifier()
+            # Context and workfile are read once Photoshop is connected
+            launcher.execute_in_main_thread(
+                install_task_usage_tracker, host
+            )
+        if workfiles_on_launch:
+            launcher.execute_in_main_thread(
+                host_tools.show_workfiles,
+                save=env_value_to_bool("WORKFILES_SAVE_AS")
+            )
 
     sys.exit(app.exec_())
 
