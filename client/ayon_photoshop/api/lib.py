@@ -30,7 +30,6 @@ try:
     from ayon_core.pipeline.workfile.task_usage import (
         install_task_usage_tracker,
     )
-    from ayon_core.tools.task_in_use import install_task_in_use_notifier
     HAS_TASK_IN_USE = True
 except ImportError:
     HAS_TASK_IN_USE = False
@@ -126,7 +125,6 @@ def main(*subprocess_args):
         )
     else:
         if HAS_TASK_IN_USE:
-            install_task_in_use_notifier()
             # Context and workfile are read once Photoshop is connected
             launcher.execute_in_main_thread(
                 install_task_usage_tracker, host
