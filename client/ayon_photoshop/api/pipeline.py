@@ -22,6 +22,14 @@ from ayon_core.host import (
     IPublishHost,
     ContextChangeReason,
 )
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.host import ITaskInUseHost
+except ImportError:
+    class ITaskInUseHost:
+        """Interface is not available in older ayon-core versions."""
 
 from ayon_core.pipeline.load import any_outdated_containers
 from ayon_core.tools.utils import get_ayon_qt_app
@@ -39,7 +47,9 @@ CREATE_PATH = os.path.join(PLUGINS_DIR, "create")
 INVENTORY_PATH = os.path.join(PLUGINS_DIR, "inventory")
 
 
-class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
+class PhotoshopHost(
+    HostBase, IWorkfileHost, ILoadHost, IPublishHost, ITaskInUseHost
+):
     name = "photoshop"
     workfile_extensions = [".psd", ".psb"]
 
