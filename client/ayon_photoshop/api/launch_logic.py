@@ -113,12 +113,54 @@ def stub():
     return ps_stub
 
 
+def raise_window_to_front(window):
+    """Restore a minimized window and bring it in front of Photoshop.
+
+    Panel clicks go to Photoshop, so on Windows this process does not own
+    the foreground and 'activateWindow' alone leaves the window behind
+    Photoshop. Attaching to the input of the foreground thread allows
+    'SetForegroundWindow' to succeed.
+
+    Args:
+        window (QtWidgets.QWidget): Window to bring to the front.
+    """
+    window.setWindowState(
+        (window.windowState() & ~QtCore.Qt.WindowMinimized)
+        | QtCore.Qt.WindowActive
+    )
+    window.raise_()
+    window.activateWindow()
+    if platform.system().lower() != "windows":
+        return
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    hwnd = wintypes.HWND(int(window.winId()))
+    foreground_tid = user32.GetWindowThreadProcessId(
+        user32.GetForegroundWindow(), None
+    )
+    current_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+    if not foreground_tid or foreground_tid == current_tid:
+        user32.SetForegroundWindow(hwnd)
+        return
+
+    user32.AttachThreadInput(current_tid, foreground_tid, True)
+    try:
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        user32.AttachThreadInput(current_tid, foreground_tid, False)
+
+
 def show_tool_by_name(tool_name):
     kwargs = {}
     if tool_name == "loader":
         kwargs["use_context"] = True
 
-    host_tools.show_tool_by_name(tool_name, **kwargs)
+    window = host_tools.show_tool_by_name(tool_name, **kwargs)
+    if window is not None:
+        raise_window_to_front(window)
 
 
 class ProcessLauncher(QtCore.QObject):
@@ -342,8 +384,7 @@ def show_script_editor():
             QtCore.Qt.Dialog |
             QtCore.Qt.WindowMinimizeButtonHint)
     console_window.show()
-    console_window.raise_()
-    console_window.activateWindow()
+    raise_window_to_front(console_window)
 
 
 class PhotoshopRoute(WebSocketRoute):
