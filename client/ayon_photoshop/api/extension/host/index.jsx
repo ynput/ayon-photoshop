@@ -849,14 +849,18 @@ function replaceSmartObjects(layer_id, path, name){
     /**
      *  Updates content of 'layer' with an image from 'path'
      *
+     *  'placedLayerReplaceContents' only acts on the active layer, so
+     *  'layer_id' is selected first.
      **/
-
-    var desc = new ActionDescriptor();
+    var selectDesc = new ActionDescriptor();
     var ref = new ActionReference();
     ref.putIdentifier(stringIDToTypeID("layer"), layer_id);
-    desc.putReference(stringIDToTypeID("null"), ref);
+    selectDesc.putReference(stringIDToTypeID("null"), ref);
+    selectDesc.putBoolean(stringIDToTypeID("makeVisible"), false);
+    executeAction(stringIDToTypeID("select"), selectDesc, DialogModes.NO);
 
-    desc.putPath(charIDToTypeID('null'), new File(path) );
+    var desc = new ActionDescriptor();
+    desc.putPath(stringIDToTypeID("null"), new File(path));
     desc.putInteger(charIDToTypeID("PgNm"), 1);
 
     executeAction(stringIDToTypeID('placedLayerReplaceContents'),
