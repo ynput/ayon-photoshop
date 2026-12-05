@@ -4,6 +4,7 @@ from ayon_photoshop.lib import PSAutoCreator
 class ReviewCreator(PSAutoCreator):
     """Creates review instance which might be disabled from publishing."""
     identifier = "review"
+    icon = "video-camera"
     product_base_type = "review"
     product_type = product_base_type
     default_variant = "Main"

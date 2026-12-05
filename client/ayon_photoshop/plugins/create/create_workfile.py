@@ -3,6 +3,7 @@ from ayon_photoshop.lib import PSAutoCreator
 
 class WorkfileCreator(PSAutoCreator):
     identifier = "workfile"
+    icon = "fa5.file"
     product_base_type = "workfile"
     product_type = product_base_type
     default_variant = "Main"

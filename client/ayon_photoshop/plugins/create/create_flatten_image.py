@@ -13,6 +13,7 @@ class AutoImageCreator(PSAutoCreator):
     Must be enabled in Setting and template for product name provided
     """
     identifier = "auto_image"
+    icon = "picture-o"
     product_base_type = "image"
     product_type = product_base_type
 
