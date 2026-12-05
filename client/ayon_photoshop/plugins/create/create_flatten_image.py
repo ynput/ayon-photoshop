@@ -2,7 +2,7 @@ import ayon_api
 
 from ayon_photoshop import api
 from ayon_photoshop.lib import PSAutoCreator, clean_product_name
-from ayon_core.lib import BoolDef
+from ayon_core.lib import BoolDef, MaterialSymbolsIcon
 from ayon_core.pipeline.create import CreatedInstance
 
 
@@ -13,7 +13,7 @@ class AutoImageCreator(PSAutoCreator):
     Must be enabled in Setting and template for product name provided
     """
     identifier = "auto_image"
-    icon = "picture-o"
+    icon = MaterialSymbolsIcon("imagesmode")
     product_base_type = "image"
     product_type = product_base_type
 

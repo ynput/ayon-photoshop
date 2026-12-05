@@ -1,9 +1,10 @@
+from ayon_core.lib import MaterialSymbolsIcon
 from ayon_photoshop.lib import PSAutoCreator
 
 
 class WorkfileCreator(PSAutoCreator):
     identifier = "workfile"
-    icon = "fa5.file"
+    icon = MaterialSymbolsIcon("home_repair_service")
     product_base_type = "workfile"
     product_type = product_base_type
     default_variant = "Main"
