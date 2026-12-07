@@ -3,7 +3,7 @@ import re
 from typing import Optional, Protocol
 import pyblish.api
 from dataclasses import dataclass
-from ayon_core.lib import BoolDef
+from ayon_core.lib import BoolDef, MaterialSymbolsIcon
 from ayon_core.pipeline import (
     Creator,
     CreatedInstance,
@@ -46,6 +46,7 @@ class ImageCreator(Creator):
     """
     identifier = "image"
     label = "Image"
+    icon = MaterialSymbolsIcon("imagesmode")
     product_base_type = "image"
     product_type = product_base_type
     description = "Image creator"
