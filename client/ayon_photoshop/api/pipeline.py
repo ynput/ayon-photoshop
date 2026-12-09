@@ -242,11 +242,7 @@ class PhotoshopHost(
             )
             return {}
 
-        for item in layers_meta:
-            if item.get("id") == DOC_CONTEXT_METADATA_ID:
-                return item
-
-        return {}
+        return _find_doc_context_metadata(layers_meta)
 
     def get_current_project_name(self):
         context = self.get_current_context()
@@ -261,22 +257,38 @@ class PhotoshopHost(
         return context["task_name"]
 
     def get_current_context(self):
-        doc_context = self._get_doc_context_metadata()
-        project_name = doc_context.get("project_name")
-        if project_name:
-            return {
-                "project_name": project_name,
-                "folder_path": doc_context["folder_path"],
-                "task_name": doc_context["task_name"],
-            }
-        # Older workfiles might not have stored the context
-        # - can happen if workfile was not opened using
-        #   AYON workfile api
-        return {
-            "project_name": os.environ.get("AYON_PROJECT_NAME"),
-            "folder_path": os.environ.get("AYON_FOLDER_PATH"),
-            "task_name": os.environ.get("AYON_TASK_NAME"),
-        }
+        return _get_doc_context(self._get_doc_context_metadata())
+
+    def get_task_usage_contexts(self):
+        """Contexts of all documents opened in Photoshop.
+
+        Each document stores its own context, so the artist can work on
+        more tasks at the same time. Active document is first, so a task
+        with more opened documents is claimed with the active one.
+
+        Returns:
+            list[TaskUsageContext]: Context of each opened document.
+        """
+        from ayon_core.pipeline.workfile.task_usage import TaskUsageContext
+
+        documents = lib.stub().get_documents()
+        if not documents:
+            return super().get_task_usage_contexts()
+
+        output = []
+        for document in sorted(documents, key=lambda doc: not doc["active"]):
+            context = _get_doc_context(
+                _find_doc_context_metadata(document["metadata"])
+            )
+            output.append(
+                TaskUsageContext(
+                    context["project_name"],
+                    context["folder_path"],
+                    context["task_name"],
+                    document["path"],
+                )
+            )
+        return output
 
     def set_active_document_context(
         self,
@@ -541,6 +553,49 @@ def ls():
         data["layer"] = layer
 
         yield data
+
+
+def _find_doc_context_metadata(layers_meta):
+    """Find doc-context entry in metadata of a document.
+
+    Args:
+        layers_meta (list[dict]): Metadata of a document.
+
+    Returns:
+        dict: Doc-context entry, empty dict if the document was never
+            stamped with a context.
+    """
+    for item in layers_meta:
+        if item.get("id") == DOC_CONTEXT_METADATA_ID:
+            return item
+    return {}
+
+
+def _get_doc_context(doc_context):
+    """Context of a document from its doc-context entry.
+
+    Args:
+        doc_context (dict): Doc-context entry of the document.
+
+    Returns:
+        dict[str, Optional[str]]: Context with 'project_name',
+            'folder_path' and 'task_name'.
+    """
+    project_name = doc_context.get("project_name")
+    if project_name:
+        return {
+            "project_name": project_name,
+            "folder_path": doc_context["folder_path"],
+            "task_name": doc_context["task_name"],
+        }
+    # Older workfiles might not have stored the context
+    # - can happen if workfile was not opened using
+    #   AYON workfile api
+    return {
+        "project_name": os.environ.get("AYON_PROJECT_NAME"),
+        "folder_path": os.environ.get("AYON_FOLDER_PATH"),
+        "task_name": os.environ.get("AYON_TASK_NAME"),
+    }
 
 
 def _get_stub():

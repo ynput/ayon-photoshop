@@ -620,6 +620,30 @@ function getActiveDocumentFullName(){
     return path;
 }
 
+function getDocuments(){
+    /**
+     *  Returns json list of opened documents with their file path, headline
+     *  with metadata and if the document is active.
+     * */
+    var activeId = documents.length ? app.activeDocument.id : null;
+    var output = [];
+    for (var i = 0; i < documents.length; i++){
+        var doc = documents[i];
+        var path = null;
+        try {
+            path = new File(doc.fullName).fsName;
+        } catch (e) {
+            // Unsaved document has no full name
+        }
+        output.push({
+            "path": path,
+            "headline": doc.info.headline,
+            "active": doc.id == activeId
+        });
+    }
+    return JSON.stringify(output);
+}
+
 function imprint(payload){
     /**
      *  Sets headline content of current document with metadata. Stores
