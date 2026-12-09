@@ -26,6 +26,13 @@ from ayon_core.pipeline.workfile import (
 )
 from ayon_core.pipeline.template_data import get_template_data_with_names
 from ayon_core.tools.utils import host_tools
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.pipeline.workfile.task_usage import sync_task_usage
+except ImportError:
+    sync_task_usage = None
 
 from .webserver import WebServerTool
 from .ws_stub import PhotoshopServerStub
@@ -399,6 +406,11 @@ class PhotoshopRoute(WebSocketRoute):
             ProcessLauncher.execute_in_main_thread(
                 lambda: emit_event("application.launched")
             )
+
+    async def documents_changed(self):
+        """Document was opened, created, switched, closed or saved."""
+        if sync_task_usage is not None:
+            ProcessLauncher.execute_in_main_thread(sync_task_usage)
 
     # This method calls function on the client side
     # client functions
