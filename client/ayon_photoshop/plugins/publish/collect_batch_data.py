@@ -19,10 +19,6 @@ import pyblish.api
 
 from ayon_core.lib import is_in_tests
 from ayon_core.pipeline import PublishError
-from ayon_webpublisher.lib import (
-    get_batch_context_info,
-    parse_json
-)
 
 
 class CollectBatchData(pyblish.api.ContextPlugin):
@@ -38,6 +34,11 @@ class CollectBatchData(pyblish.api.ContextPlugin):
     targets = ["webpublish"]
 
     def process(self, context):
+        from ayon_webpublisher.lib import (
+            get_batch_context_info,
+            parse_json
+        )
+
         self.log.info("CollectBatchData")
         if is_in_tests():
             self.log.debug("Automatic testing, no batch data, skipping")
