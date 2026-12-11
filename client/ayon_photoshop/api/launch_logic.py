@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import threading
 
 from wsrpc_aiohttp import (
     WebSocketRoute,
@@ -149,6 +150,8 @@ def show_tool_by_name(tool_name):
 class ProcessLauncher(QtCore.QObject):
     route_name = "Photoshop"
     _main_thread_callbacks = collections.deque()
+    # Seconds to wait for Photoshop to quit before killing it
+    close_timeout = 30
 
     def __init__(self, subprocess_args):
         self._subprocess_args = subprocess_args
@@ -175,7 +178,7 @@ class ProcessLauncher(QtCore.QObject):
         self._loop_timer = loop_timer
 
         self._application_close_callback = (
-            lambda: ProcessLauncher.execute_in_main_thread(self.exit)
+            lambda: ProcessLauncher.execute_in_main_thread(self.close)
         )
         register_event_callback(
             "application.close", self._application_close_callback
@@ -228,6 +231,31 @@ class ProcessLauncher(QtCore.QObject):
         self.log.info("Started launch logic of Photoshop")
         self._started = True
         self._start_process_timer.start()
+
+    def close(self):
+        """Quit Photoshop through its API, kill it after a timeout."""
+        if self.is_host_connected:
+            self.log.info("Closing Photoshop")
+            # The call does not return while a modal dialog is open in
+            #   Photoshop, so do not wait for it longer than the timeout
+            threading.Thread(target=self._quit_host, daemon=True).start()
+            try:
+                self._process.wait(timeout=self.close_timeout)
+            except subprocess.TimeoutExpired:
+                self.log.warning(
+                    "Photoshop did not close within %s seconds,"
+                    " killing it",
+                    self.close_timeout,
+                )
+        self.exit()
+
+    def _quit_host(self):
+        try:
+            stub().close()
+        except Exception:
+            self.log.warning(
+                "Failed to close Photoshop through its API", exc_info=True
+            )
 
     def exit(self):
         """ Exit whole application. """
