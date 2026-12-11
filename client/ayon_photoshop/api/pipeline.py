@@ -42,6 +42,7 @@ INVENTORY_PATH = os.path.join(PLUGINS_DIR, "inventory")
 class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     name = "photoshop"
     workfile_extensions = [".psd", ".psb"]
+    supports_new_workfile = True
 
     def install(self):
         """Install Photoshop-specific functionality needed for integration.
@@ -72,6 +73,31 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     def open_workfile(self, filepath):
         lib.stub().open(filepath)
         return True
+
+    def create_new_workfile(self, new_workfile_context):
+        """Create a blank document in the context and make it active.
+
+        The document is sized from the task resolution, other open documents
+        are left untouched. The context is stored on the new document here,
+        '_set_current_context' skips the 'workfile_new' context change
+        because the previous document is still active at that point.
+
+        Args:
+            new_workfile_context (NewWorkfileContext): Target context of the
+                new document.
+        """
+        folder_entity = new_workfile_context.folder_entity
+        task_entity = new_workfile_context.task_entity
+        lib.stub().create_document(
+            name=f"{folder_entity['name']}_{task_entity['name']}",
+            width=task_entity["attrib"]["resolutionWidth"],
+            height=task_entity["attrib"]["resolutionHeight"],
+        )
+        self.set_active_document_context(
+            new_workfile_context.project_name,
+            folder_entity["path"],
+            task_entity["name"],
+        )
 
     @staticmethod
     def _psb_workfile_path(filepath: str) -> str:
@@ -306,12 +332,16 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     def _set_current_context(self, context_change_data):
         """Store the new context directly on the active document.
 
-        Skipped for workfile_open: at this point the target workfile has
-        not been opened yet, so the active document is still the
-        previous one — stamping here would corrupt it. _after_workfile_open
-        handles that case once the new document is actually active.
+        Skipped for workfile_open and workfile_new: at this point the target
+        workfile has not been opened or created yet, so the active document
+        is still the previous one — stamping here would corrupt it.
+        _after_workfile_open and create_new_workfile handle those cases once
+        the new document is actually active.
         """
-        if context_change_data.reason == ContextChangeReason.workfile_open:
+        if context_change_data.reason in {
+            ContextChangeReason.workfile_open,
+            ContextChangeReason.workfile_new,
+        }:
             return
 
         self.set_active_document_context(
