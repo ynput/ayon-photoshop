@@ -114,12 +114,37 @@ def stub():
     return ps_stub
 
 
+def raise_window_to_front(window):
+    """Restore a minimized window and bring it in front of Photoshop.
+
+    Panel clicks go to Photoshop, so this process does not own the
+    foreground and Windows ignores 'activateWindow', leaving the window
+    behind Photoshop. Briefly making the window stay on top lifts it above
+    Photoshop without it staying on top afterwards.
+
+    Args:
+        window (QtWidgets.QWidget): Window to bring to the front.
+    """
+    window.setWindowState(
+        (window.windowState() & ~QtCore.Qt.WindowMinimized)
+        | QtCore.Qt.WindowActive
+    )
+    handle = window.windowHandle()
+    flags = handle.flags()
+    handle.setFlags(flags | QtCore.Qt.WindowStaysOnTopHint)
+    handle.setFlags(flags)
+    window.raise_()
+    window.activateWindow()
+
+
 def show_tool_by_name(tool_name):
     kwargs = {}
     if tool_name == "loader":
         kwargs["use_context"] = True
 
-    host_tools.show_tool_by_name(tool_name, **kwargs)
+    window = host_tools.show_tool_by_name(tool_name, **kwargs)
+    if window is not None:
+        raise_window_to_front(window)
 
 
 class ProcessLauncher(QtCore.QObject):
@@ -370,8 +395,7 @@ def show_script_editor():
             QtCore.Qt.Dialog |
             QtCore.Qt.WindowMinimizeButtonHint)
     console_window.show()
-    console_window.raise_()
-    console_window.activateWindow()
+    raise_window_to_front(console_window)
 
 
 class PhotoshopRoute(WebSocketRoute):
