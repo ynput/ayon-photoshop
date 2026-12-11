@@ -116,10 +116,10 @@ def stub():
 def raise_window_to_front(window):
     """Restore a minimized window and bring it in front of Photoshop.
 
-    Panel clicks go to Photoshop, so on Windows this process does not own
-    the foreground and 'activateWindow' alone leaves the window behind
-    Photoshop. Attaching to the input of the foreground thread allows
-    'SetForegroundWindow' to succeed.
+    Panel clicks go to Photoshop, so this process does not own the
+    foreground and Windows ignores 'activateWindow', leaving the window
+    behind Photoshop. Briefly making the window stay on top lifts it above
+    Photoshop without it staying on top afterwards.
 
     Args:
         window (QtWidgets.QWidget): Window to bring to the front.
@@ -128,29 +128,12 @@ def raise_window_to_front(window):
         (window.windowState() & ~QtCore.Qt.WindowMinimized)
         | QtCore.Qt.WindowActive
     )
+    handle = window.windowHandle()
+    flags = handle.flags()
+    handle.setFlags(flags | QtCore.Qt.WindowStaysOnTopHint)
+    handle.setFlags(flags)
     window.raise_()
     window.activateWindow()
-    if platform.system().lower() != "windows":
-        return
-
-    import ctypes
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    hwnd = wintypes.HWND(int(window.winId()))
-    foreground_tid = user32.GetWindowThreadProcessId(
-        user32.GetForegroundWindow(), None
-    )
-    current_tid = ctypes.windll.kernel32.GetCurrentThreadId()
-    if not foreground_tid or foreground_tid == current_tid:
-        user32.SetForegroundWindow(hwnd)
-        return
-
-    user32.AttachThreadInput(current_tid, foreground_tid, True)
-    try:
-        user32.SetForegroundWindow(hwnd)
-    finally:
-        user32.AttachThreadInput(current_tid, foreground_tid, False)
 
 
 def show_tool_by_name(tool_name):
