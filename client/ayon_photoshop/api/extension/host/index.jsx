@@ -435,13 +435,13 @@ function saveAs(output_path, ext, as_copy){
             is_temp_doc = true;
             doc.bitsPerChannel = BitsPerChannelType.EIGHT;
         }
-        if (ext === 'exr'){
-            // Create a temp duplicate of the document to enforce 32 bit
-            // document, because EXR save is only supported from 32 bit
-            doc = doc.duplicate();
+        if (ext === 'exr') {
+            // EXR save needs a 32 bit document and would otherwise write
+            // every layer, hidden ones included, as separate EXR layers.
+            // Save a temp duplicate with only the merged visible layers.
+            doc = doc.duplicate(doc.name, true);
             is_temp_doc = true;
             doc.bitsPerChannel = BitsPerChannelType.THIRTYTWO;
-            doc.flatten();
         }
         if (ext === 'jpg') {
             saveOptions = new JPEGSaveOptions();
