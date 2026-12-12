@@ -69,16 +69,126 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
             self.workfile_extensions.remove(default_workfile_extension)
             self.workfile_extensions.insert(0, default_workfile_extension)
 
-    def work_root(self, session):
-        return os.path.normpath(session["AYON_WORKDIR"]).replace("\\", "/")
-
     def open_workfile(self, filepath):
         lib.stub().open(filepath)
         return True
 
+    @staticmethod
+    def _psb_workfile_path(filepath: str) -> str:
+        """Return the PSB variant of a workfile path."""
+        root, ext = os.path.splitext(filepath)
+        if ext.lower() == ".psd":
+            return f"{root}.psb"
+        return filepath
+
+    @staticmethod
+    def _is_same_path(dst_path, src_path) -> bool:
+        """Compare paths the way Photoshop reports them back."""
+        if not dst_path or not src_path:
+            return dst_path == src_path
+
+        def normalise(path):
+            return os.path.normpath(path).replace("\\", "/").lower()
+
+        return normalise(dst_path) == normalise(src_path)
+
+    def _resolve_workfile_path(self, filepath):
+        """Resolve the path Photoshop will save the workfile to.
+
+        Photoshop converts the workfile to PSB when the document does not fit
+        the PSD format. The requested path has to follow the conversion,
+        otherwise the written file and the workfile entity registered by the
+        Workfiles tool point at different files (the entity would be greyed
+        out and the PSB file would not be registered at all).
+
+        Only the cases Photoshop is guaranteed to convert are resolved here
+        (a side above 'PSD_MAX_DIMENSION' px). The 2 GB limit can be hit at
+        any resolution, there the path reported back by Photoshop is used.
+
+        Args:
+            filepath (Optional[str]): Requested workfile path, may be None to
+                save in place.
+
+        Returns:
+            Optional[str]: Path the workfile should be saved to.
+        """
+        if not filepath:
+            return filepath
+
+        if lib.document_requires_psb():
+            return self._psb_workfile_path(filepath)
+
+        return filepath
+
     def save_workfile(self, filepath=None):
-        _, ext = os.path.splitext(filepath)
-        lib.stub().saveAs(filepath, ext.lstrip("."), False)
+        """Save the active document, following a PSD -> PSB switch.
+
+        Args:
+            filepath (Optional[str]): Destination path. When not provided the
+                document is saved in place, to the path it already has.
+
+        Returns:
+            Optional[str]: Path that was actually written.
+        """
+        if not filepath:
+            # No destination: save in place, Photoshop keeps the current path.
+            lib.stub().save()
+            return self.get_current_workfile()
+
+        resolved_path = self._resolve_workfile_path(filepath)
+        _, ext = os.path.splitext(resolved_path)
+        saved_path = lib.stub().saveAs(resolved_path, ext.lstrip("."), False)
+        if saved_path and not self._is_same_path(saved_path, filepath):
+            # Photoshop wrote another file than requested (the document does
+            # not fit the PSD format), this is the only place where that is
+            # known for sure.
+            log.warning(
+                "Document does not fit the PSD format, workfile was saved as "
+                "'%s' instead of the requested '%s'.",
+                saved_path,
+                filepath,
+            )
+        return saved_path
+
+    def save_workfile_with_context(
+        self,
+        filepath,
+        folder_entity,
+        task_entity,
+        *,
+        version=None,
+        comment=None,
+        description=None,
+        prepared_data=None,
+    ):
+        resolved_path = self._resolve_workfile_path(filepath)
+        if resolved_path != filepath:
+            # Deliberately resolved up front so the workfile entity matches
+            # the file Photoshop will write; the artist still needs to know
+            # that the workfile is not the requested .psd.
+            log.warning(
+                "Document is larger than %s px, workfile is saved as '%s' "
+                "instead of '%s'.",
+                lib.PSD_MAX_DIMENSION,
+                resolved_path,
+                filepath,
+            )
+            filepath = resolved_path
+            rootless_path = getattr(prepared_data, "rootless_path", None)
+            if rootless_path:
+                prepared_data.rootless_path = self._psb_workfile_path(
+                    rootless_path
+                )
+
+        super().save_workfile_with_context(
+            filepath,
+            folder_entity,
+            task_entity,
+            version=version,
+            comment=comment,
+            description=description,
+            prepared_data=prepared_data,
+        )
 
     def get_current_workfile(self):
         try:
@@ -172,9 +282,9 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         'publish_context'.
 
         Args:
-            only_if_unstamped (bool): When True, never overwrite an
-                existing stamp — only write one if the active document
-                has none yet.
+            project_name (str): Name of the project.
+            folder_path (str): Path of the folder.
+            task_name (str): Name of the task.
         """
         stub = _get_stub()
         if stub is None:
@@ -219,12 +329,62 @@ class PhotoshopHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         )
 
     def _before_workfile_save(self, save_workfile_context):
-        """Stamp context onto the document before it is saved."""
+        """Handle the target context before the workfile is saved.
+
+        The active document stores its AYON context, so it is stamped with
+        the context the workfile is saved into. When the save changes the
+        context the stamping is intentionally left to '_set_current_context'
+        (called by ayon-core while saving) so that the change is detected and
+        '_after_context_change' can offer to update the publish instances.
+        For an unchanged context the document is stamped here, because
+        ayon-core does nothing for a context that did not change - the
+        document might not have any context stored yet (e.g. a blank
+        document created in Photoshop).
+
+        Args:
+            save_workfile_context (SaveWorkfileContext): Workfile path with
+                the target folder and task context.
+        """
+        current_context = self.get_current_context()
+        context_changed = (
+            current_context.get("folder_path")
+            != save_workfile_context.folder_entity["path"]
+            or current_context.get("task_name")
+            != save_workfile_context.task_entity["name"]
+        )
+        if context_changed:
+            return
+
         self.set_active_document_context(
             save_workfile_context.project_entity["name"],
             save_workfile_context.folder_entity["path"],
             save_workfile_context.task_entity["name"],
         )
+
+    def _after_context_change(self, context_change_data):
+        """Offer to update the instances when saving changed the context.
+
+        Called by ayon-core after the context changed in the host. Only a
+        context change caused by saving the workfile is handled here, the
+        artist is asked whether the existing publish instances should be
+        moved to the new folder and task.
+
+        Args:
+            context_change_data (ContextChangeData): Data about the context
+                change (project, folder, task and reason).
+        """
+        super()._after_context_change(context_change_data)
+        if context_change_data.reason != ContextChangeReason.workfile_save:
+            return
+
+        try:
+            lib.prompt_reset_context()
+        except Exception:
+            # Updating the instances must never block saving the workfile.
+            log.warning(
+                "Failed to update the publish instances to the new context.",
+                exc_info=True,
+            )
 
     def store_global_context_to_active_document(self):
         """Stamp the current global (env-based) context onto the active

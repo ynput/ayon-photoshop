@@ -7,6 +7,14 @@
 
     var csInterface = new CSInterface();
 
+    // Photoshop unloads a closed or icon-collapsed panel, which would
+    // drop the websocket to AYON with it
+    var persistentEvent = new CSEvent(
+        "com.adobe.PhotoshopPersistent", "APPLICATION"
+    );
+    persistentEvent.extensionId = csInterface.getExtensionID();
+    csInterface.dispatchEvent(persistentEvent);
+
     log.warn("script start");
 
     WSRPC.DEBUG = false;
@@ -123,7 +131,14 @@
                   return result;
                 });
       });
-
+      RPC.addRoute('Photoshop.get_document_size', function (data) {
+              log.warn('Server called client route "get_document_size":', data);
+              return runEvalScript("JSON.stringify(getDocumentSize())")
+                  .then(function(result){
+                      log.warn("getDocumentSize: " + result);
+                      return JSON.parse(result);
+                  });
+      });
       RPC.addRoute('Photoshop.get_document_settings', function (data) {
               log.warn('Server called client route "get_document_settings":', data);
               return runEvalScript("getDocumentSettings()")
@@ -328,6 +343,17 @@
                                            data.as_copy + ")")
                   .then(function(result){
                       log.warn("save: " + result);
+                      return result;
+                  });
+      });
+
+      RPC.addRoute('Photoshop.save_review_jpg', function (data) {
+              log.warn('Server called client route "save_review_jpg":', data);
+              var escapedPath = EscapeStringForJSX(data.image_path);
+              return runEvalScript("saveReviewJpg('" + escapedPath + "', " +
+                                   data.max_dimension + ")")
+                  .then(function(result){
+                      log.warn("save review jpg: " + result);
                       return result;
                   });
       });
