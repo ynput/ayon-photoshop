@@ -7,6 +7,14 @@
 
     var csInterface = new CSInterface();
 
+    // Photoshop unloads a closed or icon-collapsed panel, which would
+    // drop the websocket to AYON with it
+    var persistentEvent = new CSEvent(
+        "com.adobe.PhotoshopPersistent", "APPLICATION"
+    );
+    persistentEvent.extensionId = csInterface.getExtensionID();
+    csInterface.dispatchEvent(persistentEvent);
+
     log.warn("script start");
 
     WSRPC.DEBUG = false;

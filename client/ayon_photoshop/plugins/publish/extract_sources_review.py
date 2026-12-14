@@ -37,8 +37,10 @@ class ExtractSourcesReview(
 
     # Extract Options
     make_image_sequence = None
-    # Review sources are downscaled to this longest-side size before saving.
-    # ffmpeg cannot decode images above roughly 268 megapixels.
+    # Review sources are downscaled to this longest-side size before saving,
+    # 'image' instances of a larger document get such a source instead of
+    # their full-size image. ffmpeg cannot decode images above roughly 268
+    # megapixels.
     max_dimension = 8192
 
     def process(self, instance):
@@ -75,7 +77,10 @@ class ExtractSourcesReview(
         product_base_type = instance.data.get("productBaseType")
         if not product_base_type:
             product_base_type = instance.data["productType"]
-        if product_base_type == "image":
+        if product_base_type == "image" and (
+            not instance.data.get("representations")
+            or not self._exceeds_max_dimension(stub)
+        ):
             self._attach_review_tag(instance)
         elif self.make_image_sequence and len(layers) > 1:
             self.log.debug("Extract layers to image sequence.")
@@ -145,6 +150,14 @@ class ExtractSourcesReview(
 
         if not jpg_source_repre:
             representations[0].setdefault("tags", []).append("review")
+
+    def _exceeds_max_dimension(self, stub):
+        """Whether the active document is larger than 'max_dimension'."""
+        doc_size = stub.get_document_size() or {}
+        longest_side = max(
+            doc_size.get("width") or 0, doc_size.get("height") or 0
+        )
+        return longest_side > self.max_dimension
 
     def _get_review_layers_for_instance(self, instance):
         """Collect all layers from image instance(s)
