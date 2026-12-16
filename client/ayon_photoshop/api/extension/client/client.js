@@ -199,6 +199,15 @@
                   });
       });
 
+      RPC.addRoute('Photoshop.get_documents', function (data) {
+              log.warn('Server called client route "get_documents":', data);
+              return runEvalScript("getDocuments()")
+                  .then(function(result){
+                      log.warn("get_documents: " + result);
+                      return result;
+                  });
+      });
+
       RPC.addRoute('Photoshop.save', function (data) {
               log.warn('Server called client route "save":', data);
 
@@ -453,6 +462,16 @@
       }, function (error) {
           log.warn(error);
       });
+
+      // Document was opened, created, switched, closed or saved
+      function onDocumentsChanged(event) {
+          RPC.call('Photoshop.documents_changed').then(null, function (error) {
+              log.warn(error);
+          });
+      }
+      csInterface.addEventListener("documentAfterActivate", onDocumentsChanged);
+      csInterface.addEventListener("documentAfterDeactivate", onDocumentsChanged);
+      csInterface.addEventListener("documentAfterSave", onDocumentsChanged);
 
     }
 
