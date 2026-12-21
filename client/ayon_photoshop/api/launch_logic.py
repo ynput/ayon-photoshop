@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import threading
 
 from wsrpc_aiohttp import (
     WebSocketRoute,
@@ -25,6 +26,13 @@ from ayon_core.pipeline.workfile import (
 )
 from ayon_core.pipeline.template_data import get_template_data_with_names
 from ayon_core.tools.utils import host_tools
+# TODO: Import directly once 'package.py' requires an ayon-core version
+#   with task in-use notification (ynput/ayon-core#2160). Until then the
+#   addon also works with older ayon-core versions.
+try:
+    from ayon_core.pipeline.workfile.task_usage import sync_task_usage
+except ImportError:
+    sync_task_usage = None
 
 from .webserver import WebServerTool
 from .ws_stub import PhotoshopServerStub
@@ -113,17 +121,44 @@ def stub():
     return ps_stub
 
 
+def raise_window_to_front(window):
+    """Restore a minimized window and bring it in front of Photoshop.
+
+    Panel clicks go to Photoshop, so this process does not own the
+    foreground and Windows ignores 'activateWindow', leaving the window
+    behind Photoshop. Briefly making the window stay on top lifts it above
+    Photoshop without it staying on top afterwards.
+
+    Args:
+        window (QtWidgets.QWidget): Window to bring to the front.
+    """
+    window.setWindowState(
+        (window.windowState() & ~QtCore.Qt.WindowMinimized)
+        | QtCore.Qt.WindowActive
+    )
+    handle = window.windowHandle()
+    flags = handle.flags()
+    handle.setFlags(flags | QtCore.Qt.WindowStaysOnTopHint)
+    handle.setFlags(flags)
+    window.raise_()
+    window.activateWindow()
+
+
 def show_tool_by_name(tool_name):
     kwargs = {}
     if tool_name == "loader":
         kwargs["use_context"] = True
 
-    host_tools.show_tool_by_name(tool_name, **kwargs)
+    window = host_tools.show_tool_by_name(tool_name, **kwargs)
+    if window is not None:
+        raise_window_to_front(window)
 
 
 class ProcessLauncher(QtCore.QObject):
     route_name = "Photoshop"
     _main_thread_callbacks = collections.deque()
+    # Seconds to wait for Photoshop to quit before killing it
+    close_timeout = 30
 
     def __init__(self, subprocess_args):
         self._subprocess_args = subprocess_args
@@ -150,7 +185,7 @@ class ProcessLauncher(QtCore.QObject):
         self._loop_timer = loop_timer
 
         self._application_close_callback = (
-            lambda: ProcessLauncher.execute_in_main_thread(self.exit)
+            lambda: ProcessLauncher.execute_in_main_thread(self.close)
         )
         register_event_callback(
             "application.close", self._application_close_callback
@@ -203,6 +238,31 @@ class ProcessLauncher(QtCore.QObject):
         self.log.info("Started launch logic of Photoshop")
         self._started = True
         self._start_process_timer.start()
+
+    def close(self):
+        """Quit Photoshop through its API, kill it after a timeout."""
+        if self.is_host_connected:
+            self.log.info("Closing Photoshop")
+            # The call does not return while a modal dialog is open in
+            #   Photoshop, so do not wait for it longer than the timeout
+            threading.Thread(target=self._quit_host, daemon=True).start()
+            try:
+                self._process.wait(timeout=self.close_timeout)
+            except subprocess.TimeoutExpired:
+                self.log.warning(
+                    "Photoshop did not close within %s seconds,"
+                    " killing it",
+                    self.close_timeout,
+                )
+        self.exit()
+
+    def _quit_host(self):
+        try:
+            stub().close()
+        except Exception:
+            self.log.warning(
+                "Failed to close Photoshop through its API", exc_info=True
+            )
 
     def exit(self):
         """ Exit whole application. """
@@ -342,8 +402,7 @@ def show_script_editor():
             QtCore.Qt.Dialog |
             QtCore.Qt.WindowMinimizeButtonHint)
     console_window.show()
-    console_window.raise_()
-    console_window.activateWindow()
+    raise_window_to_front(console_window)
 
 
 class PhotoshopRoute(WebSocketRoute):
@@ -371,6 +430,11 @@ class PhotoshopRoute(WebSocketRoute):
             ProcessLauncher.execute_in_main_thread(
                 lambda: emit_event("application.launched")
             )
+
+    async def documents_changed(self):
+        """Document was opened, created, switched, closed or saved."""
+        if sync_task_usage is not None:
+            ProcessLauncher.execute_in_main_thread(sync_task_usage)
 
     # This method calls function on the client side
     # client functions

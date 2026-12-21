@@ -435,14 +435,11 @@ function saveAs(output_path, ext, as_copy){
             is_temp_doc = true;
             doc.bitsPerChannel = BitsPerChannelType.EIGHT;
         }
-        if (
-          doc.bitsPerChannel === BitsPerChannelType.SIXTEEN ||
-          doc.bitsPerChannel === BitsPerChannelType.EIGHT
-          && (ext === 'exr')
-        ) {
-            // Create a temp duplicate of the document to enforce 32 bit
-            // document, because EXR save is only supported from 32 bit
-            doc = doc.duplicate();
+        if (ext === 'exr') {
+            // EXR save needs a 32 bit document and would otherwise write
+            // every layer, hidden ones included, as separate EXR layers.
+            // Save a temp duplicate with only the merged visible layers.
+            doc = doc.duplicate(doc.name, true);
             is_temp_doc = true;
             doc.bitsPerChannel = BitsPerChannelType.THIRTYTWO;
         }
@@ -618,6 +615,30 @@ function getActiveDocumentFullName(){
     var path = f.fsName;
     f.close();
     return path;
+}
+
+function getDocuments(){
+    /**
+     *  Returns json list of opened documents with their file path, headline
+     *  with metadata and if the document is active.
+     * */
+    var activeId = documents.length ? app.activeDocument.id : null;
+    var output = [];
+    for (var i = 0; i < documents.length; i++){
+        var doc = documents[i];
+        var path = null;
+        try {
+            path = new File(doc.fullName).fsName;
+        } catch (e) {
+            // Unsaved document has no full name
+        }
+        output.push({
+            "path": path,
+            "headline": doc.info.headline,
+            "active": doc.id == activeId
+        });
+    }
+    return JSON.stringify(output);
 }
 
 function imprint(payload){
@@ -849,14 +870,18 @@ function replaceSmartObjects(layer_id, path, name){
     /**
      *  Updates content of 'layer' with an image from 'path'
      *
+     *  'placedLayerReplaceContents' only acts on the active layer, so
+     *  'layer_id' is selected first.
      **/
-
-    var desc = new ActionDescriptor();
+    var selectDesc = new ActionDescriptor();
     var ref = new ActionReference();
     ref.putIdentifier(stringIDToTypeID("layer"), layer_id);
-    desc.putReference(stringIDToTypeID("null"), ref);
+    selectDesc.putReference(stringIDToTypeID("null"), ref);
+    selectDesc.putBoolean(stringIDToTypeID("makeVisible"), false);
+    executeAction(stringIDToTypeID("select"), selectDesc, DialogModes.NO);
 
-    desc.putPath(charIDToTypeID('null'), new File(path) );
+    var desc = new ActionDescriptor();
+    desc.putPath(stringIDToTypeID("null"), new File(path));
     desc.putInteger(charIDToTypeID("PgNm"), 1);
 
     executeAction(stringIDToTypeID('placedLayerReplaceContents'),

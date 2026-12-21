@@ -553,6 +553,33 @@ class PhotoshopServerStub:
                 8 is layer(group) id - used for deletion, update etc.
         """
         res = self.websocketserver.call_on_client(self, 'Photoshop.read')
+        return self._parse_layers_metadata(res)
+
+    def get_documents(self):
+        """Returns opened documents via ws call.
+
+        Returns:
+            list[dict]: Documents with 'path' (None for unsaved document),
+                'active' and 'metadata' read from Headline, see
+                'get_layers_metadata'. Metadata are empty if Headline of
+                the document cannot be parsed.
+        """
+        res = self.websocketserver.call_on_client(
+            self, 'Photoshop.get_documents'
+        )
+        documents = json.loads(res) if res else []
+        for document in documents:
+            try:
+                metadata = self._parse_layers_metadata(
+                    document.pop("headline")
+                )
+            except ValueError:
+                metadata = []
+            document["metadata"] = metadata
+        return documents
+
+    @staticmethod
+    def _parse_layers_metadata(res):
         layers_data = []
         try:
             if res:

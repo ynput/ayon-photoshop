@@ -7,6 +7,14 @@
 
     var csInterface = new CSInterface();
 
+    // Photoshop unloads a closed or icon-collapsed panel, which would
+    // drop the websocket to AYON with it
+    var persistentEvent = new CSEvent(
+        "com.adobe.PhotoshopPersistent", "APPLICATION"
+    );
+    persistentEvent.extensionId = csInterface.getExtensionID();
+    csInterface.dispatchEvent(persistentEvent);
+
     log.warn("script start");
 
     WSRPC.DEBUG = false;
@@ -187,6 +195,15 @@
               return runEvalScript("getActiveDocumentFullName()")
                   .then(function(result){
                       log.warn("save: " + result);
+                      return result;
+                  });
+      });
+
+      RPC.addRoute('Photoshop.get_documents', function (data) {
+              log.warn('Server called client route "get_documents":', data);
+              return runEvalScript("getDocuments()")
+                  .then(function(result){
+                      log.warn("get_documents: " + result);
                       return result;
                   });
       });
@@ -445,6 +462,16 @@
       }, function (error) {
           log.warn(error);
       });
+
+      // Document was opened, created, switched, closed or saved
+      function onDocumentsChanged(event) {
+          RPC.call('Photoshop.documents_changed').then(null, function (error) {
+              log.warn(error);
+          });
+      }
+      csInterface.addEventListener("documentAfterActivate", onDocumentsChanged);
+      csInterface.addEventListener("documentAfterDeactivate", onDocumentsChanged);
+      csInterface.addEventListener("documentAfterSave", onDocumentsChanged);
 
     }
 
