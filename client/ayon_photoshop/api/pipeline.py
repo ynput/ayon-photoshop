@@ -362,7 +362,12 @@ class PhotoshopHost(
         """
         if context_change_data.reason in {
             ContextChangeReason.workfile_open,
-            ContextChangeReason.workfile_new,
+            # 'workfile_new' is missing in ayon-core 1.11.0 and older
+            getattr(
+                ContextChangeReason,
+                "workfile_new",
+                ContextChangeReason.workfile_open,
+            ),
         }:
             return
 
